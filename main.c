@@ -7,9 +7,13 @@
 #include <mosquitto.h>
 #include <cjson/cJSON.h>
 #include <signal.h>
+#include <string.h>
+#include <time.h>
 
 #include "settings.h"
 #include "exit.h"
+#include "storage.h"
+#include "display.h"
 
 static volatile sig_atomic_t shutdown_requested = 0;
 
@@ -17,6 +21,15 @@ static void handle_shutdown(int signal_number) {
     (void)signal_number;
     shutdown_requested = 1;
 }
+
+
+struct Device snapshot[MAX_DEVICES];
+
+const struct timespec refresh_interval = {
+    .tv_sec = 0,
+    .tv_nsec = 500000000L
+};
+
 
 
 
@@ -43,9 +56,6 @@ static void on_disconnect(struct mosquitto *client, void *userdata, int code) {
 static void on_message(struct mosquitto *client, void *userdata, const struct mosquitto_message *message) {
     (void)client;
     (void)userdata;
-
-    printf("Topic: %s\n", message->topic);
-    printf("Payload: ");
 
     if (message->payloadlen <= 0) {
         fprintf(stderr, "Received an empty payload\n");
@@ -90,13 +100,45 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
         cJSON_Delete(json);
         return;
     }
+    //In theory, no faulty information has been received
 
-    printf("Device: %s\n", device_id->valuestring);
-    printf("temperature: %.1f C\n", temperature->valuedouble);
-    printf("humidity: %.1f %%\n", humidity->valuedouble);
-    printf("battery: %.0f %%\n", battery->valuedouble);
-    printf("timestamp: %.0f\n", timestamp->valuedouble);
+    size_t id_length = strlen(device_id->valuestring);
 
+    if (id_length == 0 || id_length >= DEVICE_ID_SIZE) {
+        fprintf(stderr, "Device ID is empty or too long\n");
+        cJSON_Delete(json);
+        return;
+    }
+
+    double battery_value = battery->valuedouble;
+
+    if (battery_value <0 || battery_value > 100) {
+        fprintf(stderr, "Battery must be between 0 and 100\n");
+        cJSON_Delete(json);
+        return;
+    }
+    if (battery_value != (int)battery_value) {
+        fprintf(stderr, "Battery must be a whole number\n");
+        cJSON_Delete(json);
+        return;
+    }
+    
+    struct Device incoming = {
+        .temperature = temperature->valuedouble,
+        .humidity = humidity->valuedouble,
+        .battery = (int)battery_value,
+        .timestamp = timestamp->valuedouble
+    };
+
+    //printf("Device: %s\n", device_id->valuestring);
+    //printf("temperature: %.1f C\n", temperature->valuedouble);
+    //printf("humidity: %.1f %%\n", humidity->valuedouble);
+    //printf("battery: %.0f %%\n", battery->valuedouble);
+    //printf("timestamp: %.0f\n", timestamp->valuedouble);
+
+    strcpy(incoming.id, device_id->valuestring);
+    store_device(&incoming);
+    cJSON_Delete(json);
 
 }
 
@@ -145,9 +187,13 @@ int main(int argc, char *argv[])
     }
 
     while (!shutdown_requested) {
-        sleep(1);
+        size_t count = copy_devices(snapshot, MAX_DEVICES);
+
+        display_devices(snapshot, count);
+
+        nanosleep(&refresh_interval, NULL);
     }
-    fprintf(stdout, "Closing application.\n");
+    fprintf(stdout, "\nClosing application.\n");
     terminate_program(client, true, true, EXIT_SUCCESS, "Program closed succesfully.\n");
 
     return 0;
