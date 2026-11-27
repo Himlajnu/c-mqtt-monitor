@@ -24,5 +24,5 @@ void terminate_program(struct mosquitto *client, bool library_initialized, bool 
         mosquitto_lib_cleanup();
     }
 
-    exit(status)
+    exit(status);
 }

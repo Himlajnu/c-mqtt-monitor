@@ -67,18 +67,28 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
     if (!cJSON_IsString(device_id)) {
         fprintf(stderr, "Fauly device ID received: %s\n", device_id->valuestring);
         //if no device_id, we cannot attach any information, so return the function or something.
+        cJSON_Delete(json);
+        return;
     }
     if (!cJSON_IsNumber(temperature)) {
         fprintf(stderr, "Faulty temperature received: %.1f C\n", temperature->valuedouble);
+        cJSON_Delete(json);
+        return;
     }
     if (!cJSON_IsNumber(humidity)) {
         fprintf(stderr, "Faulty humidity level received: %.1f %%\n", humidity->valuedouble);
+        cJSON_Delete(json);
+        return;
     }
     if (!cJSON_IsNumber(battery)) {
         fprintf(stderr, "Faulty battery level received: %.0f %%\n", battery->valuedouble);
+        cJSON_Delete(json);
+        return;
     }
     if (!cJSON_IsNumber(timestamp)) {
         fprintf(stderr, "fauly timestamp received: %.0f\n", timestamp->valuedouble);
+        cJSON_Delete(json);
+        return;
     }
 
     printf("Device: %s\n", device_id->valuestring);
@@ -109,6 +119,7 @@ int main(int argc, char *argv[])
     if (result != MOSQ_ERR_SUCCESS) {
         fprintf(stderr, "MQTT failed to initialize: %s\n", mosquitto_strerror(result));
         //terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize");
+        exit(EXIT_FAILURE); //for the time being
     }
 
     int broker_result = -1;
@@ -130,7 +141,7 @@ int main(int argc, char *argv[])
 
     result = mosquitto_loop_start(client);
     if (result != MOSQ_ERR_SUCCESS) {
-        terminate_program(client, true, true, EXIT_FAILURE, "Could not start MQTT network loop");
+        terminate_program(client, true, false, EXIT_FAILURE, "Could not start MQTT network loop");
     }
 
     while (!shutdown_requested) {
