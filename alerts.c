@@ -35,7 +35,7 @@ static void publish_alert(struct mosquitto *client, const struct Device *device,
             return;
     }
 
-    char *payload = cJSON_PrintnUnformatted(json);
+    char *payload = cJSON_PrintUnformatted(json);
     cJSON_Delete(json);
 
     if (payload == NULL) {
