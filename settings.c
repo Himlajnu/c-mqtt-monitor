@@ -46,7 +46,7 @@ struct Settings extract_arguments(int argc, char *argv[])
                 printf("  -P PORT Broker port (default: 1883)\n");
                 printf("  -o FILE Log received information and alerts to FILE\n");
                 printf("  -h      Show this help message\n");
-                printf("Example: [executable] -H localhost -P 1900 -o monitorlog1.log");
+                printf("Example: [executable] -H localhost -P 1900 -o monitorlog1.log\n");
                 exit(EXIT_SUCCESS);
             }
 

@@ -251,7 +251,7 @@ int main(int argc, char *argv[])
     int result = mosquitto_lib_init();
     if (result != MOSQ_ERR_SUCCESS) {
         fprintf(stderr, "%s\n", mosquitto_strerror(result));
-        terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize", log_file);
+        terminate_program(NULL, false, false, EXIT_FAILURE, "MQTT failed to initialize", log_file);
     }
 
     struct mosquitto *client = mosquitto_new(NULL, true, log_file);
