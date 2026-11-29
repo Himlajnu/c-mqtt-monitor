@@ -7,7 +7,7 @@
 #include "alerts.h"
 
 
-static void publish_alert(struct mosquitto *client, const struct Device *device, const char *type, double value) {
+static void publish_alert(struct mosquitto *client, const struct Device *device, const char *type, double value, FILE *log_file) {
 
     char topic[DEVICE_ID_SIZE + 32];
 
@@ -49,6 +49,16 @@ static void publish_alert(struct mosquitto *client, const struct Device *device,
         fprintf(stderr, "Could not publish alert: %s\n", mosquitto_strerror(result));
     }
 
+    //log file information
+    if (log_file != NULL) {
+        if (fprintf(log_file, "ALERT topic = %s payload=%s result=%d\n", topic, payload, result) < 0) {
+            perror("Could not write alert log");
+        }
+        else if (fflush(log_file) == EOF) {
+            perror("Could not flush alert log");
+        }
+    }
+
     cJSON_free(payload);
 }
 
@@ -58,18 +68,18 @@ void evaluate_warnings(struct Device *device) {
     device->low_battery = device->battery < 20;
 }
 
-void publish_device_alerts(struct mosquitto *client, const struct Device *device) {
+void publish_device_alerts(struct mosquitto *client, const struct Device *device, FILE *log_file) {
 
     if (device->high_temperature) {
-        publish_alert(client, device, "HIGH_TEMPERATURE", device->temperature);
+        publish_alert(client, device, "HIGH_TEMPERATURE", device->temperature, log_file);
     }
 
     if (device->high_humidity) {
-        publish_alert(client, device, "HIGH_HUMIDITY", device->humidity);
+        publish_alert(client, device, "HIGH_HUMIDITY", device->humidity, log_file);
     }
     
     if (device->low_battery) {
-        publish_alert(client, device, "LOW_BATTERY", device->battery);
+        publish_alert(client, device, "LOW_BATTERY", device->battery, log_file);
     }
 
 }

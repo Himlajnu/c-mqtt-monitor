@@ -14,7 +14,7 @@
  * 
  * @note This function does not return.
 */
-void terminate_program(struct mosquitto *client, bool library_initialized, bool network_loop_started, int status, const char *message);
+void terminate_program(struct mosquitto *client, bool library_initialized, bool network_loop_started, int status, const char *message, FILE *log_file);
 
 
 #endif

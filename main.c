@@ -55,7 +55,7 @@ static void on_disconnect(struct mosquitto *client, void *userdata, int code) {
 
 static void on_message(struct mosquitto *client, void *userdata, const struct mosquitto_message *message) {
     (void)client;
-    (void)userdata;
+    FILE *log_file = userdata;
 
     if (message->payloadlen <= 0) {
         fprintf(stderr, "Received an empty payload\n");
@@ -75,28 +75,28 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
     const cJSON *timestamp = cJSON_GetObjectItemCaseSensitive(json, "timestamp");
 
     if (!cJSON_IsString(device_id)) {
-        fprintf(stderr, "Fauly device ID received: %s\n", device_id->valuestring);
+        fprintf(stderr, "Fauly device ID received\n");
         //if no device_id, we cannot attach any information, so return the function or something.
         cJSON_Delete(json);
         return;
     }
     if (!cJSON_IsNumber(temperature)) {
-        fprintf(stderr, "Faulty temperature received: %.1f C\n", temperature->valuedouble);
+        fprintf(stderr, "Faulty temperature received\n");
         cJSON_Delete(json);
         return;
     }
     if (!cJSON_IsNumber(humidity)) {
-        fprintf(stderr, "Faulty humidity level received: %.1f %%\n", humidity->valuedouble);
+        fprintf(stderr, "Faulty humidity level received\n");
         cJSON_Delete(json);
         return;
     }
     if (!cJSON_IsNumber(battery)) {
-        fprintf(stderr, "Faulty battery level received: %.0f %%\n", battery->valuedouble);
+        fprintf(stderr, "Faulty battery level received\n");
         cJSON_Delete(json);
         return;
     }
     if (!cJSON_IsNumber(timestamp)) {
-        fprintf(stderr, "fauly timestamp received: %.0f\n", timestamp->valuedouble);
+        fprintf(stderr, "fauly timestamp received\n");
         cJSON_Delete(json);
         return;
     }
@@ -134,7 +134,26 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
 
     evaluate_warnings(&incoming);
     store_device(&incoming);
-    publish_device_alerts(client, &incoming);
+    publish_device_alerts(client, &incoming, log_file);
+
+    if (log_file != NULL) {
+        int written = fprintf(
+            log_file,
+            "INFORMATION device=%s temperature=%.1f humidity=%.1f battery=%d timestamp=%.0f\n",
+            incoming.id,
+            incoming.temperature,
+            incoming.humidity,
+            incoming.battery,
+            incoming.timestamp
+        );
+
+        if (written < 0) {
+            perror("Could not write information log");
+        }
+        else if (fflush(log_file) == EOF) {
+            perror("Could not flush information log");
+        }
+    }
     
     cJSON_Delete(json);
 
@@ -155,19 +174,29 @@ int main(int argc, char *argv[])
 
     struct Settings settings = extract_arguments(argc, argv);
 
+    FILE *log_file = NULL;
+
+    if (settings.log_file != NULL) {
+        log_file = fopen(settings.log_file, "a");
+
+        if (log_file == NULL) {
+            perror("Could not open log file");
+            return EXIT_FAILURE;
+        }
+    }
+
     int result = mosquitto_lib_init();
     if (result != MOSQ_ERR_SUCCESS) {
         fprintf(stderr, "MQTT failed to initialize: %s\n", mosquitto_strerror(result));
-        //terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize");
+        //terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize", log_file);
         exit(EXIT_FAILURE); //for the time being
     }
 
-    int broker_result = -1;
-    struct mosquitto *client = mosquitto_new(NULL, true, &broker_result);
+    struct mosquitto *client = mosquitto_new(NULL, true, log_file);
 
     if(client == NULL) {
         //fprintf(stderr, "MQTT Client failed to be created\n");
-        terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize");
+        terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize", log_file);
     }
     
     mosquitto_message_callback_set(client, on_message);
@@ -176,12 +205,12 @@ int main(int argc, char *argv[])
 
     result = mosquitto_connect(client, settings.host, settings.port, 60);
     if (result != MOSQ_ERR_SUCCESS) {
-        terminate_program(client, true, false, EXIT_FAILURE, "Could not connect to the broker");
+        terminate_program(client, true, false, EXIT_FAILURE, "Could not connect to the broker", log_file);
     }
 
     result = mosquitto_loop_start(client);
     if (result != MOSQ_ERR_SUCCESS) {
-        terminate_program(client, true, false, EXIT_FAILURE, "Could not start MQTT network loop");
+        terminate_program(client, true, false, EXIT_FAILURE, "Could not start MQTT network loop", log_file);
     }
 
     while (!shutdown_requested) {
@@ -192,7 +221,7 @@ int main(int argc, char *argv[])
         nanosleep(&refresh_interval, NULL);
     }
     fprintf(stdout, "\nClosing application.\n");
-    terminate_program(client, true, true, EXIT_SUCCESS, "Program closed succesfully.\n");
+    terminate_program(client, true, true, EXIT_SUCCESS, "Program closed succesfully.\n", log_file);
 
     return 0;
 }

@@ -5,7 +5,7 @@
 
 #include "exit.h"
 
-void terminate_program(struct mosquitto *client, bool library_initialized, bool network_loop_started, int status, const char *message) {
+void terminate_program(struct mosquitto *client, bool library_initialized, bool network_loop_started, int status, const char *message, FILE *log_file) {
 
 
     if (message != NULL) {
@@ -22,6 +22,12 @@ void terminate_program(struct mosquitto *client, bool library_initialized, bool 
 
     if (library_initialized == true) {
         mosquitto_lib_cleanup();
+    }
+
+    if (log_file != NULL) {
+        if (fclose(log_file) == EOF) {
+            perror("Could not close log file");
+        }
     }
 
     exit(status);
