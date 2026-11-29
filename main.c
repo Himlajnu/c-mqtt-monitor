@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <string.h>
 #include <time.h>
+#include <stdatomic.h>
 
 #include "settings.h"
 #include "exit.h"
@@ -16,6 +17,7 @@
 #include "alerts.h"
 
 static volatile sig_atomic_t shutdown_requested = 0;
+static atomic_bool mqtt_failed = false;
 
 static void handle_shutdown(int signal_number) {
     (void)signal_number;
@@ -35,22 +37,57 @@ const struct timespec refresh_interval = {
 
 static void on_connect(struct mosquitto *client, void *userdata, int code) {
     (void)userdata;
-    if (code == 0) {
-        printf("Connected to broker\n");
-        
-        int result = mosquitto_subscribe(client, NULL, "iot/devices/+/telemetry", 0);
+    if (code != 0) {
+        fprintf(stderr, "Broker rejeccted connection: %s\n", mosquitto_connack_string(code));
 
-        if (result != MOSQ_ERR_SUCCESS) {
-            fprintf(stderr, "Subscription request failed: %s\n", mosquitto_strerror(result));
+        atomic_store(&mqtt_failed, true);
+        return;
+    }
+
+    fprintf(stderr, "Connected; requesting subscription\n");
+
+    int result = mosquitto_subscribe(client, NULL, "iot/devices/+/telemetry", 0);
+
+    if (result != MOSQ_ERR_SUCCESS) {
+        fprintf(stderr, "Subscription request failed: %s\n", mosquitto_strerror(result));
+        if (result != MOSQ_ERR_NO_CONN) {
+            atomic_store(&mqtt_failed, true);
         }
-
     }
 }
 static void on_disconnect(struct mosquitto *client, void *userdata, int code) {
     (void)client;
     (void)userdata;
-    (void)code;
+    
+    if (code == 0) {
+        fprintf(stderr, "Disconnected intentionally\n");
+    }
+    else {
+        fprintf(stderr, "Connection lost: %s; reconnecting automatically\n", mosquitto_strerror(code));
+    }
+
     return;
+}
+
+static void on_subscribe(struct mosquitto *client, void *userdata, int message_id, int qos_count, const int *granted_qos) {
+    //because we only have 1 topic filter, we expect there to be only 1 result
+    (void)client;
+    (void)userdata;
+
+    if (qos_count != 1 || granted_qos == NULL) {
+        fprintf(stderr, "Unexpected subscription response\n");
+        atomic_store(&mqtt_failed, true);
+        return;
+    }
+
+    if (granted_qos[0] < 0 || granted_qos[0] > 2) {
+        fprintf(stderr, "Broker rejected subscription request %d\n", message_id);
+
+        atomic_store(&mqtt_failed, true);
+        return;
+    }
+
+    fprintf(stderr, "Subscription confirmed, QoS %d\n", granted_qos[0]);
 }
 
 static void on_message(struct mosquitto *client, void *userdata, const struct mosquitto_message *message) {
@@ -187,9 +224,8 @@ int main(int argc, char *argv[])
 
     int result = mosquitto_lib_init();
     if (result != MOSQ_ERR_SUCCESS) {
-        fprintf(stderr, "MQTT failed to initialize: %s\n", mosquitto_strerror(result));
-        //terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize", log_file);
-        exit(EXIT_FAILURE); //for the time being
+        fprintf(stderr, "%s\n", mosquitto_strerror(result));
+        terminate_program(NULL, true, false, EXIT_FAILURE, "MQTT failed to initialize", log_file);
     }
 
     struct mosquitto *client = mosquitto_new(NULL, true, log_file);
@@ -202,6 +238,7 @@ int main(int argc, char *argv[])
     mosquitto_message_callback_set(client, on_message);
     mosquitto_connect_callback_set(client, on_connect);
     mosquitto_disconnect_callback_set(client, on_disconnect);
+    mosquitto_subscribe_callback_set(client, on_subscribe);
 
     result = mosquitto_connect(client, settings.host, settings.port, 60);
     if (result != MOSQ_ERR_SUCCESS) {
@@ -213,15 +250,23 @@ int main(int argc, char *argv[])
         terminate_program(client, true, false, EXIT_FAILURE, "Could not start MQTT network loop", log_file);
     }
 
-    while (!shutdown_requested) {
+    while (!shutdown_requested && !atomic_load(&mqtt_failed)) {
         size_t count = copy_devices(snapshot, MAX_DEVICES);
 
         display_devices(snapshot, count);
 
         nanosleep(&refresh_interval, NULL);
     }
+
+    bool failed = atomic_load(&mqtt_failed);
+
     fprintf(stdout, "\nClosing application.\n");
-    terminate_program(client, true, true, EXIT_SUCCESS, "Program closed succesfully.\n", log_file);
+
+    terminate_program(client, true, true,
+        failed ? EXIT_FAILURE : EXIT_SUCCESS,
+        failed ? "Stopping after an MQTT failure" : "Program closed succesfully.\n",
+        log_file
+        );
 
     return 0;
 }

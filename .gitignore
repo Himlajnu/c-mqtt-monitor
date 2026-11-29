@@ -2,3 +2,5 @@
 temp/
 main
 .vscode/
+/iot_monitor
+/*.log
