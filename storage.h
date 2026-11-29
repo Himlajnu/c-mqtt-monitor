@@ -2,6 +2,7 @@
 #define STORAGE_H
 
 #include <stddef.h>
+#include <stdbool.h>
 
 #define MAX_DEVICES 100
 #define DEVICE_ID_SIZE 64
@@ -12,6 +13,10 @@ struct Device {
     double humidity;
     int battery;
     double timestamp;
+
+    bool high_temperature;
+    bool high_humidity;
+    bool low_battery;
 };
 
 

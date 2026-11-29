@@ -24,6 +24,7 @@ void store_device(const struct Device *incoming) {
         // This is a new device thats not recorded
         if (device_count == MAX_DEVICES) {
             fprintf(stderr, "Device storage is FULL\n");
+            pthread_mutex_unlock(&storage_mutex);
             return;
         }
 
@@ -34,6 +35,7 @@ void store_device(const struct Device *incoming) {
 
     pthread_mutex_unlock(&storage_mutex);
 }
+
 size_t copy_devices(struct Device *destination, size_t capacity) {
     pthread_mutex_lock(&storage_mutex);
 

@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <errno.h>
 #include <mosquitto.h>
 #include <cjson/cJSON.h>
 #include <signal.h>
@@ -14,6 +13,7 @@
 #include "exit.h"
 #include "storage.h"
 #include "display.h"
+#include "alerts.h"
 
 static volatile sig_atomic_t shutdown_requested = 0;
 
@@ -130,14 +130,12 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
         .timestamp = timestamp->valuedouble
     };
 
-    //printf("Device: %s\n", device_id->valuestring);
-    //printf("temperature: %.1f C\n", temperature->valuedouble);
-    //printf("humidity: %.1f %%\n", humidity->valuedouble);
-    //printf("battery: %.0f %%\n", battery->valuedouble);
-    //printf("timestamp: %.0f\n", timestamp->valuedouble);
-
     strcpy(incoming.id, device_id->valuestring);
+
+    evaluate_warnings(&incoming);
     store_device(&incoming);
+    publish_device_alerts(client, &incoming);
+    
     cJSON_Delete(json);
 
 }
