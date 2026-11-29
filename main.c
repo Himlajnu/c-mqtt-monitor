@@ -9,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 #include <stdatomic.h>
+#include <math.h>
 
 #include "settings.h"
 #include "exit.h"
@@ -139,6 +140,11 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
     }
     //In theory, no faulty information has been received
 
+    double temperature_value = temperature->valuedouble;
+    double humidity_value = humidity->valuedouble;
+    double battery_value = battery->valuedouble;
+    double timestamp_value = timestamp->valuedouble;
+
     size_t id_length = strlen(device_id->valuestring);
 
     if (id_length == 0 || id_length >= DEVICE_ID_SIZE) {
@@ -147,7 +153,20 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
         return;
     }
 
-    double battery_value = battery->valuedouble;
+    if (!isfinite(temperature_value) ||
+        !isfinite(humidity_value) ||
+        !isfinite(battery_value) ||
+        !isfinite(timestamp_value)) {
+            fprintf(stderr, "Telemtry values must be finite numbers\n");
+            cJSON_Delete(json);
+            return;
+    }
+
+    if (humidity_value < 0.0 || humidity_value > 100.0) {
+        fprintf(stderr, "Humidity must be between 0 and 100\n");
+        cJSON_Delete(json);
+        return;
+    }
 
     if (battery_value <0 || battery_value > 100) {
         fprintf(stderr, "Battery must be between 0 and 100\n");
@@ -159,12 +178,19 @@ static void on_message(struct mosquitto *client, void *userdata, const struct mo
         cJSON_Delete(json);
         return;
     }
+
+    if (timestamp_value < 0.0 ||
+        floor(timestamp_value) != timestamp_value) {
+            fprintf(stderr, "Invalid timestamp\n");
+            cJSON_Delete(json);
+            return;
+        }
     
     struct Device incoming = {
-        .temperature = temperature->valuedouble,
-        .humidity = humidity->valuedouble,
+        .temperature = temperature_value,
+        .humidity = humidity_value,
         .battery = (int)battery_value,
-        .timestamp = timestamp->valuedouble
+        .timestamp = timestamp_value
     };
 
     strcpy(incoming.id, device_id->valuestring);

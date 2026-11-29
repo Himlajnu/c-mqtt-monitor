@@ -1,6 +1,6 @@
 CC = gcc
 CFLAGS = -std=c17 -Wall -Wextra -Werror -pedantic -pthread
-LDLIBS = -lmosquitto -lcjson
+LDLIBS = -lmosquitto -lcjson -lm
 
 TARGET = iot_monitor
 SOURCES = $(wildcard *.c)
